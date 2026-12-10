@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Gmwog.Api/Gmwog.Api.csproj" />
+    <Project Path="src/Gmwog.Contracts/Gmwog.Contracts.csproj" />
+    <Project Path="src/Gmwog.Data/Gmwog.Data.csproj" />
+    <Project Path="src/Gmwog.Wpf/Gmwog.Wpf.csproj" />
+  </Folder>
+</Solution>

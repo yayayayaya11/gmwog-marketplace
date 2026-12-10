@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.14" />
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.13" />
-    <EmbeddedResource Include="Schema.sql" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+    <EmbeddedResource Include="../../database/Setup.sql" LogicalName="Gmwog.Data.Setup.sql" />
   </ItemGroup>
 </Project>

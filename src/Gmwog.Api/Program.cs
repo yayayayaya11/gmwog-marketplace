@@ -9,9 +9,9 @@ using System.Text.Unicode;
 var builder = WebApplication.CreateBuilder(args);
 if (string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
     builder.WebHost.UseUrls("http://127.0.0.1:5134");
-var path = builder.Configuration["GMWOG_DB_PATH"] ?? Path.Combine(
-    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GMWOG", "market.sqlite");
-var database = new MarketDatabase(path);
+var connectionString = builder.Configuration.GetConnectionString("Gmwog")
+    ?? @"Server=lpc:.\SQLEXPRESS;Database=GmwogMarket;Integrated Security=true;Encrypt=true;TrustServerCertificate=true";
+var database = new MarketDatabase(connectionString);
 database.Initialize();
 builder.Services.AddSingleton(database);
 builder.Services.AddSingleton<MarketStore>();
@@ -25,7 +25,7 @@ builder.Services.AddAuthorizationBuilder()
     .AddPolicy("Admin", policy => policy.RequireRole("Admin"));
 
 var app = builder.Build();
-app.Services.GetRequiredService<MarketStore>().Seed(
+app.Services.GetRequiredService<MarketStore>().SeedAdmin(
     builder.Configuration["GMWOG_ADMIN_LOGIN"], builder.Configuration["GMWOG_ADMIN_PASSWORD"]);
 app.Use(async (context, next) =>
 {

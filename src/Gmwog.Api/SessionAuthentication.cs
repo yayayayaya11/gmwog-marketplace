@@ -21,10 +21,10 @@ public sealed class SessionAuthentication(
 
         using var connection = database.Open();
         var user = connection.Query("""
-            SELECT u.id, u.login, u.role FROM users u JOIN sessions s ON s.user_id = u.id
-            WHERE s.token_hash = $token AND s.expires_at > $now
+            SELECT u.id, u.login, u.role FROM dbo.users u JOIN dbo.sessions s ON s.user_id = u.id
+            WHERE s.token_hash = @token AND s.expires_at > @now
             """, row => new[] { row.GetInt64(0).ToString(), row.GetString(1), row.GetString(2) },
-            null, ("$token", MarketStore.HashToken(token)), ("$now", MarketStore.Now())).SingleOrDefault();
+            null, ("@token", MarketStore.HashToken(token)), ("@now", MarketStore.Now())).SingleOrDefault();
         if (user is null)
             return Task.FromResult(AuthenticateResult.Fail("Сессия истекла или завершена."));
 

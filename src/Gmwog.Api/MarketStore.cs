@@ -1,7 +1,6 @@
 using Gmwog.Contracts;
 using Gmwog.Data;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -29,7 +28,7 @@ public sealed partial class MarketStore(MarketDatabase database, IPasswordHasher
             throw new MarketException(message, status);
     }
 
-    internal static string Now() => DateTimeOffset.UtcNow.ToString("O");
+    internal static DateTimeOffset Now() => DateTimeOffset.UtcNow;
     internal static string HashToken(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
@@ -49,11 +48,13 @@ public sealed partial class MarketStore(MarketDatabase database, IPasswordHasher
         var login = ValidateLogin(request.Login);
         ValidatePassword(request.Password);
         Check(request.Password == request.ConfirmPassword, "Пароли не совпадают.");
+        var hash = hasher.HashPassword(login, request.Password);
         using var connection = database.Open();
         var changed = connection.Execute("""
-            INSERT INTO users(login, password_hash, role) VALUES ($login, $hash, 'Customer')
-            ON CONFLICT(login) DO NOTHING
-            """, null, ("$login", login), ("$hash", hasher.HashPassword(login, request.Password)));
+            INSERT INTO dbo.users(login, password_hash, role)
+            SELECT @login, @hash, 'Customer'
+            WHERE NOT EXISTS (SELECT 1 FROM dbo.users WITH (UPDLOCK, HOLDLOCK) WHERE login = @login)
+            """, null, ("@login", login), ("@hash", hash));
         Check(changed == 1, "Этот логин уже занят.", 409);
     }
 
@@ -63,19 +64,18 @@ public sealed partial class MarketStore(MarketDatabase database, IPasswordHasher
         ValidatePassword(request.Password);
         using var connection = database.Open();
         var user = connection.Query("""
-            SELECT id, login, password_hash, role FROM users WHERE login = $login
+            SELECT id, login, password_hash, role FROM dbo.users WHERE login = @login
             """, row => new { Id = row.GetInt64(0), Login = row.GetString(1), Hash = row.GetString(2),
-                Role = row.GetString(3) }, null, ("$login", login)).SingleOrDefault();
+                Role = row.GetString(3) }, null, ("@login", login)).SingleOrDefault();
         if (user is null || hasher.VerifyHashedPassword(user.Login, user.Hash, request.Password)
                 == PasswordVerificationResult.Failed)
             throw new MarketException("Неверный логин или пароль.", 401);
 
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         using var transaction = connection.BeginTransaction();
-        connection.Execute("DELETE FROM sessions WHERE expires_at <= $now", transaction, ("$now", Now()));
-        connection.Execute("INSERT INTO sessions VALUES ($token, $user, $expires)", transaction,
-            ("$token", HashToken(token)), ("$user", user.Id),
-            ("$expires", DateTimeOffset.UtcNow.AddHours(12).ToString("O")));
+        connection.Execute("DELETE FROM dbo.sessions WHERE expires_at <= @now", transaction, ("@now", Now()));
+        connection.Execute("INSERT INTO dbo.sessions VALUES (@token, @userId, @expires)", transaction,
+            ("@token", HashToken(token)), ("@userId", user.Id), ("@expires", Now().AddHours(12)));
         transaction.Commit();
         return new Session(token, user.Login, user.Role);
     }
@@ -83,37 +83,28 @@ public sealed partial class MarketStore(MarketDatabase database, IPasswordHasher
     public void Logout(string token)
     {
         using var connection = database.Open();
-        connection.Execute("DELETE FROM sessions WHERE token_hash = $token", null, ("$token", HashToken(token)));
+        connection.Execute("DELETE FROM dbo.sessions WHERE token_hash = @token", null, ("@token", HashToken(token)));
     }
 
-    public void Seed(string? adminLogin, string? adminPassword)
+    public void SeedAdmin(string? adminLogin, string? adminPassword)
     {
-        using var connection = database.Open();
-        using var transaction = connection.BeginTransaction();
-        if (connection.Scalar("SELECT 1 FROM categories LIMIT 1", transaction) is null)
-        {
-            connection.Execute("""
-                INSERT INTO categories VALUES (1,'Посуда','ПОСУДА'), (2,'Текстиль','ТЕКСТИЛЬ'), (3,'В дорогу','В ДОРОГУ');
-                INSERT INTO products VALUES
-                  (1,1,'Керамическая кружка','Глазурованная кружка шалфейного цвета. Объём 350 мл.',52000,'mug.png',14,NULL,1),
-                  (2,2,'Кухонные полотенца','Мягкий лён натуральных оттенков. Размер 45 × 65 см.',60000,'towels.png',9,3,1),
-                  (3,3,'Термобутылка','Бутылка из нержавеющей стали с двойными стенками. Объём 500 мл.',129000,'bottle.png',4,NULL,1);
-                INSERT INTO pickup_points VALUES
-                  (1,'Арбат','Москва, ул. Арбат, 12',1), (2,'Сокол','Москва, Ленинградский проспект, 74',1);
-                """, transaction);
-        }
+        if (adminLogin is null && adminPassword is null)
+            return;
 
-        if (adminLogin is not null || adminPassword is not null)
-        {
-            var login = ValidateLogin(adminLogin);
-            ValidatePassword(adminPassword);
-            var role = connection.Scalar("SELECT role FROM users WHERE login = $login", transaction, ("$login", login));
-            Check(role is null or "Admin", "Логин администратора занят покупателем.");
-            connection.Execute("""
-                INSERT INTO users(login, password_hash, role) VALUES ($login, $hash, 'Admin')
-                ON CONFLICT(login) DO UPDATE SET password_hash = excluded.password_hash
-                """, transaction, ("$login", login), ("$hash", hasher.HashPassword(login, adminPassword!)));
-        }
+        var login = ValidateLogin(adminLogin);
+        ValidatePassword(adminPassword);
+        var hash = hasher.HashPassword(login, adminPassword!);
+        using var connection = database.Open();
+        using var transaction = connection.BeginWrite();
+        var role = connection.Scalar("SELECT role FROM dbo.users WITH (UPDLOCK, HOLDLOCK) WHERE login = @login",
+            transaction, ("@login", login));
+        Check(role is null or "Admin", "Логин администратора занят покупателем.");
+        connection.Execute("""
+            IF EXISTS (SELECT 1 FROM dbo.users WHERE login = @login)
+                UPDATE dbo.users SET password_hash = @hash WHERE login = @login;
+            ELSE
+                INSERT INTO dbo.users(login, password_hash, role) VALUES (@login, @hash, 'Admin');
+            """, transaction, ("@login", login), ("@hash", hash));
         transaction.Commit();
     }
 }

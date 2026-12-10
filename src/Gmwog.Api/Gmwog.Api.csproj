@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="../Gmwog.Contracts/Gmwog.Contracts.csproj" />
+    <ProjectReference Include="../Gmwog.Data/Gmwog.Data.csproj" />
+  </ItemGroup>
+</Project>

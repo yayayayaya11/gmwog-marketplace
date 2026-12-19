@@ -89,7 +89,7 @@ dotnet run --project src/Gmwog.Wpf
 
 > Product-mockup for a small curated online marketplace WPF catalog. Square professional studio product photograph of [subject], centered and fully visible against a warm cream seamless background with natural soft shadows, refined e-commerce styling. No text, logo or watermark.
 
-## Сценарий защиты
+## Сценарий работы
 
 1. Откройте каталог гостем и найдите «КРУЖ» через поиск. Проверьте фильтр по цене и категории.
 2. Зарегистрируйте покупателя. Добавьте кружку в избранное, перенесите её в корзину, измените количество. Удалите лишнюю позицию.
